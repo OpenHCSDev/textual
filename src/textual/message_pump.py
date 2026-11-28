@@ -38,7 +38,7 @@ from textual._compat import cached_property
 from textual._context import NoActiveAppError, active_app, active_message_pump
 from textual._context import message_hook as message_hook_context_var
 from textual._context import prevent_message_types_stack
-from textual._on import DispatchScope, MessageHandler, on
+from textual._on import ClassScope, DispatchScope, MessageHandler, on
 from textual._time import time
 from textual._types import CallbackType
 from textual.constants import SLOW_THRESHOLD
@@ -153,15 +153,27 @@ class _MessagePumpMeta(AbstractHooksMeta):
                         f"reactive {reactive_name!r} can't have two computes."
                     )
 
-        class_obj = super().__new__(cls, name, bases, class_dict, **kwargs)
-        class_obj._compile_dispatch()
-        return class_obj
+        return super().__new__(cls, name, bases, class_dict, **kwargs)
 
-    def _compile_dispatch(cls) -> None:
-        """Derive receiver-first C3 scopes from their original declarations."""
-        cls._dispatch_declarations = tuple(
-            DispatchScope.from_class(owner) for owner in cls.__mro__
+
+class _DispatchDeclarations:
+    """Compile non-empty receiver-first C3 handler scopes lazily per class."""
+
+    def __get__(
+        self,
+        instance: MessagePump | None,
+        owner: type[MessagePump],
+    ) -> tuple[ClassScope, ...]:
+        cached = owner.__dict__.get("_dispatch_declarations_cache")
+        if cached is not None:
+            return cached
+        compiled = tuple(
+            scope
+            for base in owner.__mro__
+            if (scope := ClassScope.for_class(base)) is not None
         )
+        owner._dispatch_declarations_cache = compiled
+        return compiled
 
 
 class ParentLinks:
@@ -202,7 +214,7 @@ class ParentLinks:
 class MessagePump(ParentLinks, metaclass=_MessagePumpMeta):
     """Base class which supplies a message pump."""
 
-    _dispatch_declarations: ClassVar[tuple[DispatchScope, ...]]
+    _dispatch_declarations = _DispatchDeclarations()
 
     def __init__(self, parent: MessagePump | None = None) -> None:
         self._bound_message_scopes: dict[type[Message], tuple[DispatchScope, ...]] = {}
@@ -984,7 +996,9 @@ class MessagePump(ParentLinks, metaclass=_MessagePumpMeta):
             return self._bound_message_scopes[message_type]
         except KeyError:
             scopes = tuple(
-                scope.bound_for(self, message_type) for scope in self._dispatch_declarations
+                bound
+                for scope in self._dispatch_declarations
+                if (bound := scope.bound_for(self, message_type)).routes
             )
             self._bound_message_scopes[message_type] = scopes
             return scopes

@@ -410,3 +410,55 @@ async def test_event_bindings_keep_selectors_and_suppression_live(monkeypatch: p
     assert seen[-2:] == ["derived", "selected"]
     assert len(seen) == 7
     assert selections == bound_selections
+
+
+async def test_dispatch_declarations_are_lazy_and_skip_empty_scopes() -> None:
+    """MessagePump compiles non-empty ClassScopes lazily and isolates subclass caches."""
+    seen: list[str] = []
+
+    class HandledEvent(events.Event, bubble=False):
+        pass
+
+    class UnhandledEvent(events.Event, bubble=False):
+        pass
+
+    class PlainMixin:
+        pass
+
+    class BasePump(MessagePump):
+        @on(HandledEvent)
+        def on_base(self) -> None:
+            seen.append("base")
+
+    class SubPump(PlainMixin, BasePump):
+        @on(HandledEvent)
+        def on_sub(self) -> None:
+            seen.append("sub")
+
+    # Lazy: no class-creation compilation before first dispatch/access.
+    assert "_dispatch_declarations_cache" not in BasePump.__dict__
+    assert "_dispatch_declarations_cache" not in SubPump.__dict__
+
+    base_pump = BasePump()
+    await base_pump._on_message(HandledEvent())
+    assert seen == ["base"]
+    assert tuple(scope.owner for scope in BasePump._dispatch_declarations) == (
+        BasePump,
+        MessagePump,
+    )
+    # Subclass cache stays isolated from its base class cache.
+    assert "_dispatch_declarations_cache" not in SubPump.__dict__
+
+    sub_pump = SubPump()
+    await sub_pump._on_message(HandledEvent())
+    assert seen == ["base", "sub", "base"]
+    assert tuple(scope.owner for scope in SubPump._dispatch_declarations) == (
+        SubPump,
+        BasePump,
+        MessagePump,
+    )
+    assert all(isinstance(scope, ClassScope) for scope in SubPump._dispatch_declarations)
+
+    # Unhandled DeclaredMessage caches an empty tuple of BoundScopes, not empty wrappers.
+    assert sub_pump._declared_message_scopes(UnhandledEvent) == ()
+    assert len(sub_pump._declared_message_scopes(HandledEvent)) == 2

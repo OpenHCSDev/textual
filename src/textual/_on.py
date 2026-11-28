@@ -110,24 +110,6 @@ class DispatchScope:
 
     owner: type
 
-    @classmethod
-    def from_class(cls, owner: type) -> DispatchScope:
-        declarations: dict[type[Message], list[MessageRoute]] = {}
-        # A Python class dictionary is foreign until decoded here. The
-        # resulting scopes carry their capabilities, not another kind flag.
-        for value in owner.__dict__.values():
-            if isinstance(value, MessageHandler):
-                for declaration in value.declarations:
-                    declarations.setdefault(declaration.message_type, []).append(
-                        MessageRoute(value, declaration)
-                    )
-        if declarations:
-            return ClassScope(
-                owner=owner,
-                declarations={key: tuple(routes) for key, routes in declarations.items()},
-            )
-        return cls(owner=owner)
-
     def routes_for(self, message_type: type[Message]) -> Iterable[MessageRoute]:
         return ()
 
@@ -144,6 +126,24 @@ class ClassScope(DispatchScope):
     """A class scope's declared handlers, looked up by message type."""
 
     declarations: Mapping[type[Message], tuple[MessageRoute, ...]]
+
+    @classmethod
+    def for_class(cls, owner: type) -> ClassScope | None:
+        declarations: dict[type[Message], list[MessageRoute]] = {}
+        # A Python class dictionary is foreign until decoded here. The
+        # resulting scopes carry their capabilities, not another kind flag.
+        for value in owner.__dict__.values():
+            if isinstance(value, MessageHandler):
+                for declaration in value.declarations:
+                    declarations.setdefault(declaration.message_type, []).append(
+                        MessageRoute(value, declaration)
+                    )
+        if not declarations:
+            return None
+        return cls(
+            owner=owner,
+            declarations={key: tuple(routes) for key, routes in declarations.items()},
+        )
 
     def routes_for(self, message_type: type[Message]) -> Iterable[MessageRoute]:
         for ancestor in message_type._dispatch_types:
