@@ -92,6 +92,9 @@ The `Select` widget has an option `allow_blank` for its constructor.
 If set to `True`, the widget may be in a state where there is no selection, in which case its value will be the special constant [`Select.NULL`][textual.widgets.Select.NULL].
 The auxiliary methods [`Select.is_blank`][textual.widgets.Select.is_blank] and [`Select.clear`][textual.widgets.Select.clear] provide a convenient way to check if the widget is in this state and to set this state, respectively.
 
+The overlay of a `Select` lists the blank state as its first row, so the user can choose it.
+[`NoBlankChoiceSelect`][textual.widgets.select.NoBlankChoiceSelect] keeps the blank state legal but never offers it as a choice: its overlay lists the blank row, showing the prompt, only while the value is blank, and lists exactly the real options while one is selected.
+
 ## Type to search
 
 The `Select` widget has a `type_to_search` attribute which allows you to type to move the cursor to a matching option when the widget is expanded. To disable this behavior, set the attribute to `False`.
