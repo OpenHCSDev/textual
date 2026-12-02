@@ -546,6 +546,32 @@ class Select(MovesCursor, PrimaryActivation, Generic[SelectType], Vertical,
             value for _, value in self._options
         }
 
+    def _offers_blank(self) -> bool:
+        """Whether the overlay lists the blank entry as a choice, when blank is allowed."""
+        return True
+
+    def _overlay_entries(
+        self,
+    ) -> list[tuple[RenderableType, SelectType | NoSelection]]:
+        """The options the overlay lists, in its row order: overlay row `i` is entry `i`."""
+        offers_blank = self._offers_blank()
+        return [
+            (prompt, value)
+            for prompt, value in self._options
+            if offers_blank or value != self.NULL
+        ]
+
+    def _overlay_index(self, value: SelectType | NoSelection) -> int | None:
+        """The overlay row listing `value`, or `None` when the overlay does not list it."""
+        return next(
+            (
+                index
+                for index, (_prompt, entry_value) in enumerate(self._overlay_entries())
+                if entry_value == value
+            ),
+            None,
+        )
+
     def _setup_options_renderables(self) -> None:
         """Sets up the `Option` renderables associated with the `Select` options."""
         options: list[Option] = [
@@ -554,7 +580,7 @@ class Select(MovesCursor, PrimaryActivation, Generic[SelectType], Vertical,
                 if value == self.NULL
                 else Option(prompt)
             )
-            for prompt, value in self._options
+            for prompt, value in self._overlay_entries()
         ]
 
         option_list = self.query_one(SelectOverlay)
@@ -619,12 +645,9 @@ class Select(MovesCursor, PrimaryActivation, Generic[SelectType], Vertical,
             if value == self.NULL:
                 select_current.update(self.NULL)
             else:
-                for index, (prompt, _value) in enumerate(self._options):
-                    if _value == value:
-                        select_overlay = self.query_one(SelectOverlay)
-                        select_overlay.highlighted = index
-                        select_current.update(prompt)
-                        break
+                index = self._overlay_index(value)
+                self.query_one(SelectOverlay).highlighted = index
+                select_current.update(self._overlay_entries()[index][0])
             self.post_message(self.Changed(self, value))
 
     def compose(self) -> ComposeResult:
@@ -654,11 +677,7 @@ class Select(MovesCursor, PrimaryActivation, Generic[SelectType], Vertical,
                 overlay.select(None)
                 self.query_one(SelectCurrent).has_value = False
             else:
-                value = self.value
-                for index, (_prompt, prompt_value) in enumerate(self._options):
-                    if value == prompt_value:
-                        overlay.select(index)
-                        break
+                overlay.select(self._overlay_index(self.value))
                 self.query_one(SelectCurrent).has_value = True
 
     @on(SelectCurrent.Toggle)
@@ -680,7 +699,7 @@ class Select(MovesCursor, PrimaryActivation, Generic[SelectType], Vertical,
     def _update_selection(self, event: SelectOverlay.UpdateSelection) -> None:
         """Update the current selection."""
         event.stop()
-        value = self._options[event.option_index][1]
+        value = self._overlay_entries()[event.option_index][1]
         if value != self.value:
             self.value = value
 
@@ -735,9 +754,30 @@ class Select(MovesCursor, PrimaryActivation, Generic[SelectType], Vertical,
             return
         select_current = self.query_one(SelectCurrent)
         select_current.placeholder = prompt
-        if not self._allow_blank:
-            return
         if self.value == self.NULL:
             select_current.update(self.NULL)
-        option_list = self.query_one(SelectOverlay)
-        option_list.replace_option_prompt_at_index(0, Text(prompt, style="dim"))
+        blank_row = self._overlay_index(self.NULL)
+        if blank_row is not None:
+            self.query_one(SelectOverlay).replace_option_prompt_at_index(
+                blank_row, Text(prompt, style="dim")
+            )
+
+
+class NoBlankChoiceSelect(Select[SelectType]):
+    """A `Select` whose blank state is legal but never offered as a choice.
+
+    The value may still be [`Select.NULL`][textual.widgets.Select.NULL], set by code; the
+    control then shows the prompt. The overlay lists the blank row, showing the prompt,
+    only while the value is blank. While a real value is selected the overlay lists
+    exactly the real options, so the user can pick another option but cannot pick blank.
+    """
+
+    def _offers_blank(self) -> bool:
+        return self.value == self.NULL
+
+    def _watch_value(self, value: SelectType | NoSelection) -> None:
+        try:
+            self._setup_options_renderables()
+        except NoMatches:
+            pass  # Not composed yet: mounting builds the overlay.
+        super()._watch_value(value)
