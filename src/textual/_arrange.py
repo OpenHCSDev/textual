@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from operator import attrgetter
-from typing import TYPE_CHECKING, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Callable, Iterable, Mapping, Sequence, TypeVar
 
-from textual._partition import partition
 from textual.geometry import NULL_OFFSET, NULL_SPACING, Region, Size, Spacing
 from textual.layout import DockArrangeResult, WidgetPlacement
 
@@ -12,6 +11,31 @@ if TYPE_CHECKING:
     from textual.widget import Widget
 
 # TODO: This is a bit of a fudge, need to ensure it is impossible for layouts to generate this value
+T = TypeVar("T")
+
+
+def partition(
+    predicate: Callable[[T], object], iterable: Iterable[T]
+) -> tuple[list[T], list[T]]:
+    """Partition a sequence into two list from a given predicate. The first list will contain
+    the values where the predicate is False, the second list will contain the remaining values.
+
+    Args:
+        predicate: A callable that returns True or False for a given value.
+        iterable: In Iterable of values.
+
+    Returns:
+        A list of values where the predicate is False, and a list
+            where the predicate is True.
+    """
+
+    result: tuple[list[T], list[T]] = ([], [])
+    appends = (result[1].append, result[0].append)
+    for value in iterable:
+        appends[not predicate(value)](value)
+    return result
+
+
 TOP_Z = 2**31 - 1
 
 

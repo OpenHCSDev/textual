@@ -9,11 +9,9 @@ See [Validating Input](/widgets/input/#validating-input) for details.
 from __future__ import annotations
 
 import math
-import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Callable, Pattern, Sequence
-from urllib.parse import urlparse
+from typing import Callable, Sequence
 
 import rich.repr
 
@@ -219,52 +217,6 @@ class Validator(ABC):
         return result
 
 
-class Regex(Validator):
-    """A validator that checks the value matches a regex (via `re.fullmatch`)."""
-
-    def __init__(
-        self,
-        regex: str | Pattern[str],
-        flags: int | re.RegexFlag = 0,
-        failure_description: str | None = None,
-    ) -> None:
-        super().__init__(failure_description=failure_description)
-        self.regex = regex
-        """The regex which we'll validate is matched by the value."""
-        self.flags = flags
-        """The flags to pass to `re.fullmatch`."""
-
-    class NoResults(Failure):
-        """Indicates validation failed because the regex could not be found within the value string."""
-
-    def validate(self, value: str) -> ValidationResult:
-        """Ensure that the value matches the regex.
-
-        Args:
-            value: The value that should match the regex.
-
-        Returns:
-            The result of the validation.
-        """
-        regex = self.regex
-        has_match = re.fullmatch(regex, value, flags=self.flags) is not None
-        if not has_match:
-            failures = [Regex.NoResults(self, value)]
-            return self.failure(failures=failures)
-        return self.success()
-
-    def describe_failure(self, failure: Failure) -> str | None:
-        """Describes why the validator failed.
-
-        Args:
-            failure: Information about why the validation failed.
-
-        Returns:
-            A string description of the failure.
-        """
-        return f"Must match regular expression {self.regex!r} (flags={self.flags})."
-
-
 class Number(Validator):
     """Validator that ensures the value is a number, with an optional range check."""
 
@@ -388,58 +340,6 @@ class Integer(Number):
             return None
 
 
-class Length(Validator):
-    """Validate that a string is within a range (inclusive)."""
-
-    def __init__(
-        self,
-        minimum: int | None = None,
-        maximum: int | None = None,
-        failure_description: str | None = None,
-    ) -> None:
-        super().__init__(failure_description=failure_description)
-        self.minimum = minimum
-        """The inclusive minimum length of the value, or None if unbounded."""
-        self.maximum = maximum
-        """The inclusive maximum length of the value, or None if unbounded."""
-
-    class Incorrect(Failure):
-        """Indicates a failure due to the length of the value being outside the range."""
-
-    def validate(self, value: str) -> ValidationResult:
-        """Ensure that value falls within the maximum and minimum length constraints.
-
-        Args:
-            value: The value to validate.
-
-        Returns:
-            The result of the validation.
-        """
-        too_short = self.minimum is not None and len(value) < self.minimum
-        too_long = self.maximum is not None and len(value) > self.maximum
-        if too_short or too_long:
-            return ValidationResult.failure([Length.Incorrect(self, value)])
-        return self.success()
-
-    def describe_failure(self, failure: Failure) -> str | None:
-        """Describes why the validator failed.
-
-        Args:
-            failure: Information about why the validation failed.
-
-        Returns:
-            A string description of the failure.
-        """
-        if isinstance(failure, Length.Incorrect):
-            if self.minimum is None and self.maximum is not None:
-                return f"Must be shorter than {self.maximum} characters."
-            elif self.minimum is not None and self.maximum is None:
-                return f"Must be longer than {self.minimum} characters."
-            else:
-                return f"Must be between {self.minimum} and {self.maximum} characters."
-        return None
-
-
 class Function(Validator):
     """A flexible validator which allows you to provide custom validation logic."""
 
@@ -480,40 +380,3 @@ class Function(Validator):
             A string description of the failure.
         """
         return self.failure_description
-
-
-class URL(Validator):
-    """Validator that checks if a URL is valid (ensuring a scheme is present)."""
-
-    class InvalidURL(Failure):
-        """Indicates that the URL is not valid."""
-
-    def validate(self, value: str) -> ValidationResult:
-        """Validates that `value` is a valid URL (contains a scheme).
-
-        Args:
-            value: The value to validate.
-
-        Returns:
-            The result of the validation.
-        """
-        invalid_url = ValidationResult.failure([URL.InvalidURL(self, value)])
-        try:
-            parsed_url = urlparse(value)
-            if not all([parsed_url.scheme, parsed_url.netloc]):
-                return invalid_url
-        except ValueError:
-            return invalid_url
-
-        return self.success()
-
-    def describe_failure(self, failure: Failure) -> str | None:
-        """Describes why the validator failed.
-
-        Args:
-            failure: Information about why the validation failed.
-
-        Returns:
-            A string description of the failure.
-        """
-        return "Must be a valid URL."

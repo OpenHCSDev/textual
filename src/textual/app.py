@@ -47,6 +47,7 @@ from typing import (
     TextIO,
     Type,
     TypeVar,
+    cast,
     overload,
 )
 from weakref import WeakKeyDictionary, WeakSet
@@ -105,7 +106,6 @@ from textual.dom import DOMNode, NoScreen
 from textual.design import ColorSystem
 from textual.driver import Driver
 from textual.errors import NoWidget
-from textual.features import FeatureFlag, parse_features
 from textual.file_monitor import FileMonitor
 from textual.filter import DimFilter, Monochrome, NoColor
 from textual.geometry import Offset, Region, Size
@@ -136,10 +136,11 @@ from textual.widgets._toast import ToastRack
 from textual.worker import NoActiveWorker, get_current_worker
 from textual.worker_manager import WorkerManager
 from textual._on import on
+from typing_extensions import Literal
 
 if TYPE_CHECKING:
     from textual_dev.client import DevtoolsClient
-    from typing_extensions import Coroutine, Literal, Self, TypeAlias
+    from typing_extensions import Coroutine, Final, Self, TypeAlias
 
     from textual._types import MessageTarget
 
@@ -149,6 +150,29 @@ if TYPE_CHECKING:
     from textual.message import Message
     from textual.pilot import Pilot
     from textual.widget import MountError  # type: ignore  # noqa: F401
+
+FEATURES: Final = {"devtools", "debug", "headless"}
+
+
+FeatureFlag = Literal["devtools", "debug", "headless"]
+
+
+def parse_features(features: str) -> frozenset[FeatureFlag]:
+    """Parse features env var
+
+    Args:
+        features: Comma separated feature flags
+
+    Returns:
+        A frozen set of known features.
+    """
+
+    features_set = frozenset(
+        feature.strip().lower() for feature in features.split(",") if feature.strip()
+    ).intersection(FEATURES)
+
+    return cast("frozenset[FeatureFlag]", features_set)
+
 
 WINDOWS = sys.platform == "win32"
 

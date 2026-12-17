@@ -52,9 +52,9 @@ class SteadyBlock(TerminalCursor):
     code = 2
 
 
-class BlinkingBar(TerminalCursor):
-    code = 5
 
 
-class TextEntryCursor(BlinkingBar):
+class TextEntryCursor(TerminalCursor):
     """A blinking bar used by text-entry editing modes; appearance is not input admission."""
+
+    code = 5

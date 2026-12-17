@@ -227,6 +227,51 @@ class Driver(ABC):
         """Return the terminal keypad to normal mode on stop or suspension."""
         self.write("\x1b>")  # DECKPNM.
 
+    def _get_terminal_size(self) -> tuple[int, int]:
+        """Detect the terminal size as (WIDTH, HEIGHT)."""
+        import shutil
+
+        width: int | None = 80
+        height: int | None = 25
+        try:
+            width, height = shutil.get_terminal_size()
+        except (AttributeError, ValueError, OSError):
+            try:
+                width, height = shutil.get_terminal_size()
+            except (AttributeError, ValueError, OSError):
+                pass
+        return width or 80, height or 25
+
+    def _enable_mouse_support(self) -> None:
+        """Enable reporting of mouse events."""
+        if not self._mouse:
+            return
+        write = self.write
+        write("\x1b[?1000h")  # SET_VT200_MOUSE
+        write("\x1b[?1003h")  # SET_ANY_EVENT_MOUSE
+        write("\x1b[?1015h")  # SET_VT200_HIGHLIGHT_MOUSE
+        write("\x1b[?1006h")  # SET_SGR_EXT_MODE_MOUSE
+        self.flush()
+
+    def _disable_mouse_support(self) -> None:
+        """Disable reporting of mouse events."""
+        if not self._mouse:
+            return
+        write = self.write
+        write("\x1b[?1000l")
+        write("\x1b[?1003l")
+        write("\x1b[?1015l")
+        write("\x1b[?1006l")
+        self.flush()
+
+    def _enable_bracketed_paste(self) -> None:
+        """Enable bracketed paste mode."""
+        self.write("\x1b[?2004h")
+
+    def _disable_bracketed_paste(self) -> None:
+        """Disable bracketed paste mode."""
+        self.write("\x1b[?2004l")
+
     @abstractmethod
     def start_application_mode(self) -> None:
         """Start application mode."""

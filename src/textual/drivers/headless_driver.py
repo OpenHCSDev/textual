@@ -18,20 +18,7 @@ class HeadlessDriver(Driver):
     def _get_terminal_size(self) -> tuple[int, int]:
         if self._size is not None:
             return self._size
-        width: int | None = 80
-        height: int | None = 25
-        import shutil
-
-        try:
-            width, height = shutil.get_terminal_size()
-        except (AttributeError, ValueError, OSError):
-            try:
-                width, height = shutil.get_terminal_size()
-            except (AttributeError, ValueError, OSError):
-                pass
-        width = width or 80
-        height = height or 25
-        return width, height
+        return super()._get_terminal_size()
 
     def write(self, data: str) -> None:
         """Write data to the output device.
