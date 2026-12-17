@@ -1538,7 +1538,9 @@ class Screen(HintHost, Generic[ScreenResultType], Widget):
     async def _message_loop_exit(self) -> None:
         await super()._message_loop_exit()
         self._compositor.clear()
-        self._callbacks.clear()
+        # No frame can follow retirement. Return pending callbacks to their
+        # pumps just as on idle: the app and covered widgets can outlive us.
+        self._release_callbacks()
         self._layout_widgets.clear()
         self._dirty_widgets.clear()
         self._arrangement_cache.clear()
