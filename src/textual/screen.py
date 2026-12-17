@@ -38,7 +38,6 @@ from rich.style import Style
 from textual import constants, errors, events, messages, on
 from textual.layouts.vertical import VerticalLayout
 from textual._arrange import arrange
-from textual._auto_scroll import get_auto_scroll_regions
 from textual._callback import invoke
 from textual._compositor import ScrolledGeometry, Compositor, MapGeometry, StepDeadline, run_steps
 from textual._context import active_message_pump
@@ -79,6 +78,35 @@ if TYPE_CHECKING:
 
     # Unused & ignored imports are needed for the docs to link to these objects:
     from textual.message_pump import MessagePump
+
+def get_auto_scroll_regions(
+    widget_region: Region, auto_scroll_lines: int
+) -> tuple[Region, Region]:
+    """Get non-overlapping regions which should auto scroll when selecting.
+
+    Args:
+        widget_region: The region occupied by the widget.
+        auto_scroll_lines: Number of lines in auto scroll regions.
+
+    Returns:
+        A pair of regions. The first for the region to scroll up, the second for the region to scroll down.
+    """
+    x, y, width, height = widget_region
+
+    # Divide the region in to two, non overlapping regions
+    top_half, bottom_half = widget_region.split_horizontal(height // 2)
+
+    # Get a region at the top with the desired dimensions
+    up_region = Region(x, y, width, auto_scroll_lines)
+    # Ensure it is no larger than the top half
+    up_region = top_half.intersection(up_region)
+
+    # Repeat for the bottom half
+    down_region = Region(x, y + height - auto_scroll_lines, width, auto_scroll_lines)
+    down_region = bottom_half.intersection(down_region)
+
+    return up_region, down_region
+
 
 ScreenResultType = TypeVar("ScreenResultType")
 """The result type of a screen."""

@@ -51,13 +51,17 @@ class Primitive:
 
 
 @dataclass
-class HorizontalLine(Primitive):
-    """A horizontal line."""
+class _Line(Primitive):
+    """Shared geometry for axis-aligned canvas lines."""
 
     origin: Offset
     length: int
     color: Color
     line_type: CanvasLineType = "thin"
+
+
+class HorizontalLine(_Line):
+    """A horizontal line."""
 
     def render(self, canvas: Canvas) -> None:
         x, y = self.origin
@@ -87,14 +91,8 @@ class HorizontalLine(Primitive):
         canvas.spans[y].append(_Span(x, x + self.length, self.color))
 
 
-@dataclass
-class VerticalLine(Primitive):
+class VerticalLine(_Line):
     """A vertical line."""
-
-    origin: Offset
-    length: int
-    color: Color
-    line_type: CanvasLineType = "thin"
 
     def render(self, canvas: Canvas) -> None:
         x, y = self.origin

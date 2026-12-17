@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from itertools import chain, zip_longest
 from operator import itemgetter
 from typing import (
+    TYPE_CHECKING,
     Any,
     Callable,
     ClassVar,
@@ -17,6 +18,7 @@ from typing import (
 
 import rich.repr
 from rich.console import RenderableType
+from rich.measure import Measurement
 from rich.padding import Padding
 from rich.protocol import is_renderable
 from rich.segment import Segment
@@ -26,24 +28,186 @@ from typing_extensions import Literal, Self, TypeAlias
 
 from textual import events
 from textual._segment_tools import line_crop
-from textual._two_way_dict import TwoWayDict
 from textual._types import SegmentLines
 from textual.binding import MethodBinding
 from textual.cache import LRUCache
 from textual.color import Color
-from textual.coordinate import Coordinate
 from textual.geometry import Region, Size, Spacing, clamp
 from textual.message import Message
 from formbridge.navigation_commands import PageDown, PageUp, SelectCursor
 from textual.navigation import MovesCursor, MovesHorizontalCursor
 from textual.reactive import Reactive
 from textual.render import measure
-from textual.renderables.styled import Styled
 from textual.scroll_view import ScrollView
 from textual._paint_state import PaintState
 from textual.strip import Strip
 from textual.widget import PseudoClasses
 from textual._on import on
+
+if TYPE_CHECKING:
+    from rich.console import Console, ConsoleOptions, RenderResult
+    from rich.style import StyleType
+
+
+class Coordinate(NamedTuple):
+    """An object representing a row/column coordinate within a grid."""
+
+    row: int
+    """The row of the coordinate within a grid."""
+
+    column: int
+    """The column of the coordinate within a grid."""
+
+    def left(self) -> Coordinate:
+        """Get the coordinate to the left.
+
+        Returns:
+            The coordinate to the left.
+        """
+        row, column = self
+        return Coordinate(row, column - 1)
+
+    def right(self) -> Coordinate:
+        """Get the coordinate to the right.
+
+        Returns:
+            The coordinate to the right.
+        """
+        row, column = self
+        return Coordinate(row, column + 1)
+
+    def up(self) -> Coordinate:
+        """Get the coordinate above.
+
+        Returns:
+            The coordinate above.
+        """
+        row, column = self
+        return Coordinate(row - 1, column)
+
+    def down(self) -> Coordinate:
+        """Get the coordinate below.
+
+        Returns:
+            The coordinate below.
+        """
+        row, column = self
+        return Coordinate(row + 1, column)
+
+
+Key = TypeVar("Key")
+
+
+Value = TypeVar("Value")
+
+
+class TwoWayDict(Generic[Key, Value]):
+    """
+    A two-way mapping offering O(1) access in both directions.
+
+    Wraps two dictionaries and uses them to provide efficient access to
+    both values (given keys) and keys (given values).
+    """
+
+    def __init__(self, initial: dict[Key, Value]) -> None:
+        self._forward: dict[Key, Value] = initial
+        self._reverse: dict[Value, Key] = {value: key for key, value in initial.items()}
+
+    def __setitem__(self, key: Key, value: Value) -> None:
+        # TODO: Duplicate values need to be managed to ensure consistency,
+        #  decide on best approach.
+        self._forward.__setitem__(key, value)
+        self._reverse.__setitem__(value, key)
+
+    def __delitem__(self, key: Key) -> None:
+        value = self._forward[key]
+        self._forward.__delitem__(key)
+        self._reverse.__delitem__(value)
+
+    def __iter__(self):
+        return iter(self._forward)
+
+    def get(self, key: Key) -> Value | None:
+        """Given a key, efficiently lookup and return the associated value.
+
+        Args:
+            key: The key
+
+        Returns:
+            The value
+        """
+        return self._forward.get(key)
+
+    def get_key(self, value: Value) -> Key | None:
+        """Given a value, efficiently lookup and return the associated key.
+
+        Args:
+            value: The value
+
+        Returns:
+            The key
+        """
+        return self._reverse.get(value)
+
+    def contains_value(self, value: Value) -> bool:
+        """Check if `value` is a value within this TwoWayDict.
+
+        Args:
+            value: The value to check.
+
+        Returns:
+            True if the value is within the values of this dict.
+        """
+        return value in self._reverse
+
+    def __len__(self):
+        return len(self._forward)
+
+    def __contains__(self, item: Key) -> bool:
+        return item in self._forward
+
+
+class Styled:
+    """A renderable which allows you to apply a style before and after another renderable.
+    This can be used to layer styles on top of each other, like a style sandwich. This is used,
+    for example, in the DataTable to layer default CSS styles + user renderables (e.g. Text objects
+    stored in the cells of the table) + CSS component styles on top of each other."""
+
+    def __init__(
+        self,
+        renderable: "RenderableType",
+        pre_style: "StyleType",
+        post_style: "StyleType",
+    ) -> None:
+        """Construct a Styled.
+
+        Args:
+            renderable (RenderableType): Any renderable.
+            pre_style (StyleType): A style to apply across the entire renderable.
+                Will be applied before the styles from the renderable itself.
+            post_style (StyleType): A style to apply across the entire renderable.
+                Will be applied after the styles from the renderable itself.
+        """
+        self.renderable = renderable
+        self.pre_style = pre_style
+        self.post_style = post_style
+
+    def __rich_console__(
+        self, console: "Console", options: "ConsoleOptions"
+    ) -> "RenderResult":
+        pre_style = console.get_style(self.pre_style)
+        post_style = console.get_style(self.post_style)
+        rendered_segments = console.render(self.renderable, options)
+        segments = Segment.apply_style(
+            rendered_segments, style=pre_style, post_style=post_style
+        )
+        return segments
+
+    def __rich_measure__(
+        self, console: "Console", options: "ConsoleOptions"
+    ) -> Measurement:
+        return Measurement.get(console, options, self.renderable)
+
 
 CellCacheKey: TypeAlias = (
     "tuple[RowKey, ColumnKey, Style, bool, bool, bool, int, PseudoClasses]"
@@ -262,6 +426,70 @@ class Row:
     auto_height: bool = False
 
 
+class _DataTableMessage(Message):
+    """Shared base for DataTable messages."""
+
+    def __init__(self, data_table: DataTable[Any]) -> None:
+        self.data_table = data_table
+        super().__init__()
+
+    @property
+    def control(self) -> DataTable[Any]:
+        """Alias for the data table."""
+        return self.data_table
+
+
+class _DataTableCellMessage(_DataTableMessage, Generic[CellType]):
+    """Shared payload for DataTable cell messages (`CellHighlighted`, `CellSelected`)."""
+
+    def __init__(
+        self,
+        data_table: DataTable[Any],
+        value: CellType,
+        coordinate: Coordinate,
+        cell_key: CellKey,
+    ) -> None:
+        self.value: CellType = value
+        self.coordinate: Coordinate = coordinate
+        self.cell_key: CellKey = cell_key
+        super().__init__(data_table)
+
+    def __rich_repr__(self) -> rich.repr.Result:
+        yield "value", self.value
+        yield "coordinate", self.coordinate
+        yield "cell_key", self.cell_key
+
+
+class _DataTableRowMessage(_DataTableMessage):
+    """Shared payload for DataTable row messages (`RowHighlighted`, `RowSelected`)."""
+
+    def __init__(
+        self, data_table: DataTable[Any], cursor_row: int, row_key: RowKey
+    ) -> None:
+        self.cursor_row: int = cursor_row
+        self.row_key: RowKey = row_key
+        super().__init__(data_table)
+
+    def __rich_repr__(self) -> rich.repr.Result:
+        yield "cursor_row", self.cursor_row
+        yield "row_key", self.row_key
+
+
+class _DataTableColumnMessage(_DataTableMessage):
+    """Shared payload for DataTable column messages (`ColumnHighlighted`, `ColumnSelected`)."""
+
+    def __init__(
+        self, data_table: DataTable[Any], cursor_column: int, column_key: ColumnKey
+    ) -> None:
+        self.cursor_column: int = cursor_column
+        self.column_key = column_key
+        super().__init__(data_table)
+
+    def __rich_repr__(self) -> rich.repr.Result:
+        yield "cursor_column", self.cursor_column
+        yield "column_key", self.column_key
+
+
 class RowRenderables(NamedTuple):
     """Container for a row, which contains an optional label and some data cells."""
 
@@ -410,7 +638,7 @@ class DataTable(
     )
     """The coordinate of the `DataTable` that is being hovered."""
 
-    class CellHighlighted(Message):
+    class CellHighlighted(_DataTableCellMessage):
         """Posted when the cursor moves to highlight a new cell.
 
         This is only relevant when the `cursor_type` is `"cell"`.
@@ -420,34 +648,7 @@ class DataTable(
         a subclass of `DataTable` or in a parent widget in the DOM.
         """
 
-        def __init__(
-            self,
-            data_table: DataTable,
-            value: CellType,
-            coordinate: Coordinate,
-            cell_key: CellKey,
-        ) -> None:
-            self.data_table = data_table
-            """The data table."""
-            self.value = value
-            """The value in the highlighted cell."""
-            self.coordinate: Coordinate = coordinate
-            """The coordinate of the highlighted cell."""
-            self.cell_key: CellKey = cell_key
-            """The key for the highlighted cell."""
-            super().__init__()
-
-        def __rich_repr__(self) -> rich.repr.Result:
-            yield "value", self.value
-            yield "coordinate", self.coordinate
-            yield "cell_key", self.cell_key
-
-        @property
-        def control(self) -> DataTable:
-            """Alias for the data table."""
-            return self.data_table
-
-    class CellSelected(Message):
+    class CellSelected(_DataTableCellMessage):
         """Posted by the `DataTable` widget when a cell is selected.
 
         This is only relevant when the `cursor_type` is `"cell"`. Can be handled using
@@ -455,34 +656,7 @@ class DataTable(
         widget in the DOM.
         """
 
-        def __init__(
-            self,
-            data_table: DataTable,
-            value: CellType,
-            coordinate: Coordinate,
-            cell_key: CellKey,
-        ) -> None:
-            self.data_table = data_table
-            """The data table."""
-            self.value: CellType = value
-            """The value in the cell that was selected."""
-            self.coordinate: Coordinate = coordinate
-            """The coordinate of the cell that was selected."""
-            self.cell_key: CellKey = cell_key
-            """The key for the selected cell."""
-            super().__init__()
-
-        def __rich_repr__(self) -> rich.repr.Result:
-            yield "value", self.value
-            yield "coordinate", self.coordinate
-            yield "cell_key", self.cell_key
-
-        @property
-        def control(self) -> DataTable:
-            """Alias for the data table."""
-            return self.data_table
-
-    class RowHighlighted(Message):
+    class RowHighlighted(_DataTableRowMessage):
         """Posted when a row is highlighted.
 
         This message is only posted when the
@@ -491,27 +665,7 @@ class DataTable(
         widget in the DOM.
         """
 
-        def __init__(
-            self, data_table: DataTable, cursor_row: int, row_key: RowKey
-        ) -> None:
-            self.data_table = data_table
-            """The data table."""
-            self.cursor_row: int = cursor_row
-            """The y-coordinate of the cursor that highlighted the row."""
-            self.row_key: RowKey = row_key
-            """The key of the row that was highlighted."""
-            super().__init__()
-
-        def __rich_repr__(self) -> rich.repr.Result:
-            yield "cursor_row", self.cursor_row
-            yield "row_key", self.row_key
-
-        @property
-        def control(self) -> DataTable:
-            """Alias for the data table."""
-            return self.data_table
-
-    class RowSelected(Message):
+    class RowSelected(_DataTableRowMessage):
         """Posted when a row is selected.
 
         This message is only posted when the
@@ -520,27 +674,7 @@ class DataTable(
         widget in the DOM.
         """
 
-        def __init__(
-            self, data_table: DataTable, cursor_row: int, row_key: RowKey
-        ) -> None:
-            self.data_table = data_table
-            """The data table."""
-            self.cursor_row: int = cursor_row
-            """The y-coordinate of the cursor that made the selection."""
-            self.row_key: RowKey = row_key
-            """The key of the row that was selected."""
-            super().__init__()
-
-        def __rich_repr__(self) -> rich.repr.Result:
-            yield "cursor_row", self.cursor_row
-            yield "row_key", self.row_key
-
-        @property
-        def control(self) -> DataTable:
-            """Alias for the data table."""
-            return self.data_table
-
-    class ColumnHighlighted(Message):
+    class ColumnHighlighted(_DataTableColumnMessage):
         """Posted when a column is highlighted.
 
         This message is only posted when the
@@ -549,27 +683,7 @@ class DataTable(
         widget in the DOM.
         """
 
-        def __init__(
-            self, data_table: DataTable, cursor_column: int, column_key: ColumnKey
-        ) -> None:
-            self.data_table = data_table
-            """The data table."""
-            self.cursor_column: int = cursor_column
-            """The x-coordinate of the column that was highlighted."""
-            self.column_key = column_key
-            """The key of the column that was highlighted."""
-            super().__init__()
-
-        def __rich_repr__(self) -> rich.repr.Result:
-            yield "cursor_column", self.cursor_column
-            yield "column_key", self.column_key
-
-        @property
-        def control(self) -> DataTable:
-            """Alias for the data table."""
-            return self.data_table
-
-    class ColumnSelected(Message):
+    class ColumnSelected(_DataTableColumnMessage):
         """Posted when a column is selected.
 
         This message is only posted when the
@@ -578,27 +692,7 @@ class DataTable(
         widget in the DOM.
         """
 
-        def __init__(
-            self, data_table: DataTable, cursor_column: int, column_key: ColumnKey
-        ) -> None:
-            self.data_table = data_table
-            """The data table."""
-            self.cursor_column: int = cursor_column
-            """The x-coordinate of the column that was selected."""
-            self.column_key = column_key
-            """The key of the column that was selected."""
-            super().__init__()
-
-        def __rich_repr__(self) -> rich.repr.Result:
-            yield "cursor_column", self.cursor_column
-            yield "column_key", self.column_key
-
-        @property
-        def control(self) -> DataTable:
-            """Alias for the data table."""
-            return self.data_table
-
-    class HeaderSelected(Message):
+    class HeaderSelected(_DataTableMessage):
         """Posted when a column header/label is clicked."""
 
         def __init__(
@@ -608,27 +702,20 @@ class DataTable(
             column_index: int,
             label: Text,
         ):
-            self.data_table = data_table
-            """The data table."""
             self.column_key = column_key
             """The key for the column."""
             self.column_index = column_index
             """The index for the column."""
             self.label = label
             """The text of the label."""
-            super().__init__()
+            super().__init__(data_table)
 
         def __rich_repr__(self) -> rich.repr.Result:
             yield "column_key", self.column_key
             yield "column_index", self.column_index
             yield "label", self.label.plain
 
-        @property
-        def control(self) -> DataTable:
-            """Alias for the data table."""
-            return self.data_table
-
-    class RowLabelSelected(Message):
+    class RowLabelSelected(_DataTableMessage):
         """Posted when a row label is clicked."""
 
         def __init__(
@@ -638,25 +725,18 @@ class DataTable(
             row_index: int,
             label: Text,
         ):
-            self.data_table = data_table
-            """The data table."""
             self.row_key = row_key
-            """The key for the column."""
+            """The key for the row."""
             self.row_index = row_index
-            """The index for the column."""
+            """The index for the row."""
             self.label = label
             """The text of the label."""
-            super().__init__()
+            super().__init__(data_table)
 
         def __rich_repr__(self) -> rich.repr.Result:
             yield "row_key", self.row_key
             yield "row_index", self.row_index
             yield "label", self.label.plain
-
-        @property
-        def control(self) -> DataTable:
-            """Alias for the data table."""
-            return self.data_table
 
     def __init__(
         self,

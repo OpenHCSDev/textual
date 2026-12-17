@@ -115,30 +115,6 @@ class WebDriver(Driver):
     def flush(self) -> None:
         pass
 
-    def _enable_mouse_support(self) -> None:
-        """Enable reporting of mouse events."""
-        write = self.write
-        write("\x1b[?1000h")  # SET_VT200_MOUSE
-        write("\x1b[?1003h")  # SET_ANY_EVENT_MOUSE
-        write("\x1b[?1015h")  # SET_VT200_HIGHLIGHT_MOUSE
-        write("\x1b[?1006h")  # SET_SGR_EXT_MODE_MOUSE
-
-    def _enable_bracketed_paste(self) -> None:
-        """Enable bracketed paste mode."""
-        self.write("\x1b[?2004h")
-
-    def _disable_bracketed_paste(self) -> None:
-        """Disable bracketed paste mode."""
-        self.write("\x1b[?2004l")
-
-    def _disable_mouse_support(self) -> None:
-        """Disable reporting of mouse events."""
-        write = self.write
-        write("\x1b[?1000l")  #
-        write("\x1b[?1003l")  #
-        write("\x1b[?1015l")
-        write("\x1b[?1006l")
-
     def _request_terminal_sync_mode_support(self) -> None:
         """Writes an escape sequence to query the terminal support for the sync protocol."""
         self.write("\033[?2026$p")

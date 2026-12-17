@@ -1742,20 +1742,32 @@ TextArea {
         """Redo the most recently undone batch of edits."""
         self.redo()
 
+    def _finish_edit_batch(
+        self,
+        old_gutter_width: int,
+        minimum_top: Location,
+        maximum_old_bottom: Location,
+        maximum_new_bottom: Location,
+        after_edits: Iterable[Edit],
+    ) -> None:
+        """Re-wrap, refresh size, run edit post-hooks, and notify after a batch edit."""
+        if old_gutter_width != self.gutter_width:
+            self.wrapped_document.wrap(self.wrap_width, self.indent_width)
+        else:
+            self.wrapped_document.wrap_range(
+                minimum_top, maximum_old_bottom, maximum_new_bottom
+            )
+        self._refresh_size()
+        for edit in after_edits:
+            edit.after(self)
+        self._build_highlight_map()
+        self.post_message(self.Changed(self))
+        self.update_suggestion()
+
     def _undo_batch(self, edits: Sequence[Edit]) -> None:
-        """Undo a batch of Edits.
-
-        The sequence must be chronologically ordered by edit time.
-
-        There must be no edits missing from the sequence, or the resulting content
-        will be incorrect.
-
-        Args:
-            edits: The edits to undo, in the order they were originally performed.
-        """
+        """Undo a batch of Edits (chronologically ordered by edit time)."""
         if not edits:
             return
-
         old_gutter_width = self.gutter_width
         minimum_top = edits[-1].top
         maximum_old_bottom = (0, 0)
@@ -1765,44 +1777,21 @@ TextArea {
             end_location = (
                 edit._edit_result.end_location if edit._edit_result else (0, 0)
             )
-            if edit.top < minimum_top:
-                minimum_top = edit.top
-            if end_location > maximum_old_bottom:
-                maximum_old_bottom = end_location
-            if edit.bottom > maximum_new_bottom:
-                maximum_new_bottom = edit.bottom
-
-        new_gutter_width = self.gutter_width
-        if old_gutter_width != new_gutter_width:
-            self.wrapped_document.wrap(self.wrap_width, self.indent_width)
-        else:
-            self.wrapped_document.wrap_range(
-                minimum_top, maximum_old_bottom, maximum_new_bottom
-            )
-
-        self._refresh_size()
-        for edit in reversed(edits):
-            edit.after(self)
-        self._build_highlight_map()
-        self.post_message(self.Changed(self))
-        self.update_suggestion()
+            minimum_top = min(minimum_top, edit.top)
+            maximum_old_bottom = max(maximum_old_bottom, end_location)
+            maximum_new_bottom = max(maximum_new_bottom, edit.bottom)
+        self._finish_edit_batch(
+            old_gutter_width,
+            minimum_top,
+            maximum_old_bottom,
+            maximum_new_bottom,
+            reversed(edits),
+        )
 
     def _redo_batch(self, edits: Sequence[Edit]) -> None:
-        """Redo a batch of Edits in order.
-
-        The sequence must be chronologically ordered by edit time.
-
-        Edits are applied from the start of the sequence to the end.
-
-        There must be no edits missing from the sequence, or the resulting content
-        will be incorrect.
-
-        Args:
-            edits: The edits to redo.
-        """
+        """Redo a batch of Edits in order."""
         if not edits:
             return
-
         old_gutter_width = self.gutter_width
         minimum_top = edits[0].top
         maximum_old_bottom = (0, 0)
@@ -1812,29 +1801,16 @@ TextArea {
             end_location = (
                 edit._edit_result.end_location if edit._edit_result else (0, 0)
             )
-            if edit.top < minimum_top:
-                minimum_top = edit.top
-            if end_location > maximum_new_bottom:
-                maximum_new_bottom = end_location
-            if edit.bottom > maximum_old_bottom:
-                maximum_old_bottom = edit.bottom
-
-        new_gutter_width = self.gutter_width
-        if old_gutter_width != new_gutter_width:
-            self.wrapped_document.wrap(self.wrap_width, self.indent_width)
-        else:
-            self.wrapped_document.wrap_range(
-                minimum_top,
-                maximum_old_bottom,
-                maximum_new_bottom,
-            )
-
-        self._refresh_size()
-        for edit in edits:
-            edit.after(self)
-        self._build_highlight_map()
-        self.post_message(self.Changed(self))
-        self.update_suggestion()
+            minimum_top = min(minimum_top, edit.top)
+            maximum_new_bottom = max(maximum_new_bottom, end_location)
+            maximum_old_bottom = max(maximum_old_bottom, edit.bottom)
+        self._finish_edit_batch(
+            old_gutter_width,
+            minimum_top,
+            maximum_old_bottom,
+            maximum_new_bottom,
+            edits,
+        )
 
     @on(events.Key)
     async def _on_key(self, event: events.Key) -> None:

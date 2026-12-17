@@ -254,72 +254,41 @@ class Input(NativeTextKeys, FocusActivation, EditableInput, ScrollView):
     """Make the input compact (without borders)."""
 
     @dataclass
-    class Changed(Message):
+    class _InputMessage(Message):
+        """Shared payload for Input messages (`Changed`, `Submitted`, `Blurred`)."""
+
+        input: Input
+        """The `Input` widget that produced the message."""
+        value: str
+        """The value of the `Input`."""
+        validation_result: ValidationResult | None = None
+        """The result of validating the value, or None if validation was not performed."""
+
+        @property
+        def control(self) -> Input:
+            """Alias for self.input."""
+            return self.input
+
+    class Changed(_InputMessage):
         """Posted when the value changes.
 
         Can be handled using `on_input_changed` in a subclass of `Input` or in a parent
         widget in the DOM.
         """
 
-        input: Input
-        """The `Input` widget that was changed."""
-
-        value: str
-        """The value that the input was changed to."""
-
-        validation_result: ValidationResult | None = None
-        """The result of validating the value (formed by combining the results from each validator), or None
-            if validation was not performed (for example when no validators are specified in the `Input`s init)"""
-
-        @property
-        def control(self) -> Input:
-            """Alias for self.input."""
-            return self.input
-
-    @dataclass
-    class Submitted(Message):
+    class Submitted(_InputMessage):
         """Posted when the enter key is pressed within an `Input`.
 
         Can be handled using `on_input_submitted` in a subclass of `Input` or in a
         parent widget in the DOM.
         """
 
-        input: Input
-        """The `Input` widget that is being submitted."""
-        value: str
-        """The value of the `Input` being submitted."""
-        validation_result: ValidationResult | None = None
-        """The result of validating the value on submission, formed by combining the results for each validator.
-        This value will be None if no validation was performed, which will be the case if no validators are supplied
-        to the corresponding `Input` widget."""
-
-        @property
-        def control(self) -> Input:
-            """Alias for self.input."""
-            return self.input
-
-    @dataclass
-    class Blurred(Message):
+    class Blurred(_InputMessage):
         """Posted when the widget is blurred (loses focus).
 
         Can be handled using `on_input_blurred` in a subclass of `Input` or in a parent
         widget in the DOM.
         """
-
-        input: Input
-        """The `Input` widget that was changed."""
-
-        value: str
-        """The value that the input was changed to."""
-
-        validation_result: ValidationResult | None = None
-        """The result of validating the value (formed by combining the results from each validator), or None
-            if validation was not performed (for example when no validators are specified in the `Input`s init)"""
-
-        @property
-        def control(self) -> Input:
-            """Alias for self.input."""
-            return self.input
 
     def __init__(
         self,

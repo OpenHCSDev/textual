@@ -16,10 +16,6 @@ class MessageTarget(Protocol):
     def post_message(self, message: "Message") -> bool: ...
 
 
-class EventTarget(Protocol):
-    async def _post_message(self, message: "Message") -> bool: ...
-
-    def post_message(self, message: "Message") -> bool: ...
 
 
 class UnusedParameter:

@@ -9,7 +9,6 @@ from rich.style import Style
 from rich.text import Text
 
 from textual import work
-from textual._line_split import line_split
 from textual.cache import LRUCache
 from textual.geometry import Size
 from textual.reactive import var
@@ -20,6 +19,26 @@ from textual.strip import Strip
 
 if TYPE_CHECKING:
     from typing_extensions import Self
+
+LINE_AND_ENDING_PATTERN = re.compile(r"(.*?)(\r\n|\r|\n|$)", re.S)
+
+
+def line_split(input_string: str) -> list[tuple[str, str]]:
+    r"""
+    Splits an arbitrary string into a list of tuples, where each tuple contains a line of text and its line ending.
+
+    Args:
+        input_string (str): The string to split.
+
+    Returns:
+        list[tuple[str, str]]: A list of tuples, where each tuple contains a line of text and its line ending.
+
+    Example:
+        split_string_to_lines_and_endings("Hello\r\nWorld\nThis is a test\rLast line")
+        >>> [('Hello', '\r\n'), ('World', '\n'), ('This is a test', '\r'), ('Last line', '')]
+    """
+    return LINE_AND_ENDING_PATTERN.findall(input_string)[:-1] if input_string else []
+
 
 _sub_escape = re.compile("[\u0000-\u0014]").sub
 

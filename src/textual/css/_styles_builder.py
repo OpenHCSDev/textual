@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Callable, Iterable, NoReturn, cast
 
 import rich.repr
@@ -7,7 +8,6 @@ from rich.style import Style
 
 from textual._border import BorderValue, normalize_border_value
 from textual._cells import cell_len
-from textual._duration import _duration_as_seconds
 from textual._easing import EASING
 from textual.color import TRANSPARENT, Color, ColorParseError
 from textual.css._declaration import ValueBuilder
@@ -90,6 +90,50 @@ from textual.geometry import Spacing, SpacingDimensions, clamp
 from textual.suggestions import get_suggestion
 
 
+_match_duration = re.compile(r"^(-?\d+\.?\d*)(s|ms)$").match
+
+
+class DurationError(Exception):
+    """
+    Exception indicating a general issue with a CSS duration.
+    """
+
+
+class DurationParseError(DurationError):
+    """
+    Indicates a malformed duration string that could not be parsed.
+    """
+
+
+def _duration_as_seconds(duration: str) -> float:
+    """
+    Args:
+        duration: A string of the form `"2s"` or `"300ms"`, representing 2 seconds and
+            300 milliseconds respectively. If no unit is supplied, e.g. `"2"`, then the duration is
+            assumed to be in seconds.
+    Raises:
+        DurationParseError: If the argument `duration` is not a valid duration string.
+    Returns:
+        The duration in seconds.
+    """
+    match = _match_duration(duration)
+
+    if match:
+        value, unit_name = match.groups()
+        value = float(value)
+        if unit_name == "ms":
+            duration_secs = value / 1000
+        else:
+            duration_secs = value
+    else:
+        try:
+            duration_secs = float(duration)
+        except ValueError:
+            raise DurationParseError(f"{duration!r} is not a valid duration.") from None
+
+    return duration_secs
+
+
 class StylesBuilder(ValueBuilder):
     """
     The StylesBuilder object takes tokens parsed from the CSS and converts
@@ -131,7 +175,7 @@ class StylesBuilder(ValueBuilder):
         if tokens[0].name == "token":
             value = tokens[0].value
             if value == "initial":
-                self.styles._rules[rule_name] = None
+                self.styles._rules[rule_name] = None  # type: ignore[literal-required]
                 return
         try:
             process(tokens)
@@ -1202,7 +1246,7 @@ class StylesBuilder(ValueBuilder):
         opacity = 1.0
 
         if len(tokens) == 1 and tokens[0].value == "none":
-            self.styles._rules[name] = "none"
+            self.styles._rules["hatch"] = "none"
             return
 
         if len(tokens) not in (2, 3):
@@ -1267,7 +1311,7 @@ class StylesBuilder(ValueBuilder):
                     f"expected a percentage here; found {opacity_token.value!r}",
                 )
 
-        self.styles._rules[name] = (character or " ", color.multiply_alpha(opacity))
+        self.styles._rules["hatch"] = (character or " ", color.multiply_alpha(opacity))
 
     def process_expand(self, name: str, tokens: list[Token]):
         if not tokens:

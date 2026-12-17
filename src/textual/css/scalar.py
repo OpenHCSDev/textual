@@ -44,6 +44,40 @@ class Unit(Enum):
         unit.resolves_against_container = resolves_against_container
         return unit
 
+    @property
+    def symbol(self):
+        if self is Unit.CELLS:
+            return ''
+        elif self is Unit.FRACTION:
+            return 'fr'
+        elif self is Unit.PERCENT:
+            return '%'
+        elif self is Unit.WIDTH:
+            return 'w'
+        elif self is Unit.HEIGHT:
+            return 'h'
+        elif self is Unit.VIEW_WIDTH:
+            return 'vw'
+        elif self is Unit.VIEW_HEIGHT:
+            return 'vh'
+        raise KeyError(self)
+
+    @property
+    def resolve_map(self):
+        if self is Unit.CELLS:
+            return _resolve_cells
+        elif self is Unit.FRACTION:
+            return _resolve_fraction
+        elif self is Unit.WIDTH:
+            return _resolve_width
+        elif self is Unit.HEIGHT:
+            return _resolve_height
+        elif self is Unit.VIEW_WIDTH:
+            return _resolve_view_width
+        elif self is Unit.VIEW_HEIGHT:
+            return _resolve_view_height
+        raise KeyError(self)
+
 
 UNIT_SYMBOL = {
     Unit.CELLS: "",
@@ -163,14 +197,6 @@ def _resolve_view_height(
     return Fraction(value) * Fraction(viewport.height, 100)
 
 
-RESOLVE_MAP = {
-    Unit.CELLS: _resolve_cells,
-    Unit.FRACTION: _resolve_fraction,
-    Unit.WIDTH: _resolve_width,
-    Unit.HEIGHT: _resolve_height,
-    Unit.VIEW_WIDTH: _resolve_view_width,
-    Unit.VIEW_HEIGHT: _resolve_view_height,
-}
 
 
 def get_symbols(units: Iterable[Unit]) -> list[str]:
@@ -182,7 +208,7 @@ def get_symbols(units: Iterable[Unit]) -> list[str]:
     Returns:
         List of symbols.
     """
-    return [UNIT_SYMBOL[unit] for unit in units]
+    return [unit.symbol for unit in units]
 
 
 class Scalar(NamedTuple):
@@ -228,7 +254,7 @@ class Scalar(NamedTuple):
     @property
     def symbol(self) -> str:
         """Get the symbol of this unit."""
-        return UNIT_SYMBOL[self.unit]
+        return self.unit.symbol
 
     @property
     def is_auto(self) -> bool:
@@ -293,7 +319,7 @@ class Scalar(NamedTuple):
         if unit == Unit.PERCENT:
             unit = percent_unit
         try:
-            dimension = RESOLVE_MAP[unit](
+            dimension = unit.resolve_map(
                 value, size, viewport, fraction_unit or _FRACTION_ONE
             )
         except KeyError:

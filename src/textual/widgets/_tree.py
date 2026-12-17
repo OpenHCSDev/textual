@@ -3,14 +3,25 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, Generic, Iterable, NewType, TypeVar, cast
+from sys import maxsize
+from typing import (
+    TYPE_CHECKING,
+    ClassVar,
+    Generic,
+    Iterable,
+    Iterator,
+    NewType,
+    Sequence,
+    TypeVar,
+    cast,
+    overload,
+)
 
 import rich.repr
 from rich.style import NULL_STYLE, Style
 from rich.text import Text, TextType
 
 from textual import events, on
-from textual._immutable_sequence_view import ImmutableSequenceView
 from textual._loop import loop_last
 from textual._segment_tools import line_pad
 from textual.binding import MethodBinding
@@ -27,6 +38,70 @@ from textual._on import on
 
 if TYPE_CHECKING:
     from typing_extensions import Self, TypeAlias
+
+T = TypeVar("T")
+
+
+class ImmutableSequenceView(Generic[T]):
+    """Class to wrap a sequence of some sort, but not allow modification."""
+
+    def __init__(self, wrap: Sequence[T]) -> None:
+        """Initialise the immutable sequence.
+
+        Args:
+            wrap: The sequence being wrapped.
+        """
+        self._wrap = wrap
+
+    if TYPE_CHECKING:
+
+        @overload
+        def __getitem__(self, index: int) -> T: ...
+
+        @overload
+        def __getitem__(self, index: slice) -> ImmutableSequenceView[T]: ...
+
+    def __getitem__(self, index: int | slice) -> T | ImmutableSequenceView[T]:
+        return (
+            self._wrap[index]
+            if isinstance(index, int)
+            else ImmutableSequenceView[T](self._wrap[index])
+        )
+
+    def __iter__(self) -> Iterator[T]:
+        return iter(self._wrap)
+
+    def __len__(self) -> int:
+        return len(self._wrap)
+
+    def __length_hint__(self) -> int:
+        return len(self)
+
+    def __bool__(self) -> bool:
+        return bool(self._wrap)
+
+    def __contains__(self, item: T) -> bool:
+        return item in self._wrap
+
+    def index(self, item: T, start: int = 0, stop: int = maxsize) -> int:
+        """Return the index of the given item.
+
+        Args:
+            item: The item to find in the sequence.
+            start: Optional start location.
+            stop: Optional stop location.
+
+        Returns:
+            The index of the item in the sequence.
+
+        Raises:
+            ValueError: If the item is not in the sequence.
+        """
+        return self._wrap.index(item, start, stop)
+
+    def __reversed__(self) -> Iterator[T]:
+        return reversed(self._wrap)
+
 
 NodeID = NewType("NodeID", int)
 """The type of an ID applied to a [TreeNode][textual.widgets._tree.TreeNode]."""

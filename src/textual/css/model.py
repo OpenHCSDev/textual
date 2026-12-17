@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Iterable
 import rich.repr
 
 from collections.abc import Callable
-from functools import partial
 
 from textual.css._declaration import ValueBuilder
 from textual.css._help_renderables import HelpText
@@ -37,6 +36,29 @@ class SelectorType(Enum):
     """CSS ID, e.g. #main"""
     NESTED = 5
     """Placeholder for nesting operator, i.e &"""
+
+    @property
+    def checks(self):
+        if self is SelectorType.UNIVERSAL:
+            return _check_universal
+        elif self is SelectorType.TYPE:
+            return _check_type
+        elif self is SelectorType.CLASS:
+            return _check_class
+        elif self is SelectorType.ID:
+            return _check_id
+        elif self is SelectorType.NESTED:
+            return _check_universal
+        raise KeyError(self)
+
+    def selector_name(self, owner):
+        if self is SelectorType.UNIVERSAL:
+            return '*'
+        elif self is SelectorType.TYPE:
+            return owner.name
+        elif self is SelectorType.CLASS:
+            return f'.{owner.name}'
+        return f'#{owner.name}'
 
 
 class CombinatorType(Enum):
@@ -102,13 +124,6 @@ def _check_id(name: str, node: DOMNode) -> bool:
     return node.id == name
 
 
-_CHECKS = {
-    SelectorType.UNIVERSAL: _check_universal,
-    SelectorType.TYPE: _check_type,
-    SelectorType.CLASS: _check_class,
-    SelectorType.ID: _check_id,
-    SelectorType.NESTED: _check_universal,
-}
 
 
 @dataclass(frozen=True)
@@ -138,7 +153,7 @@ class Selector:
     advance: int = 1
 
     def __post_init__(self) -> None:
-        self._check: Callable[[DOMNode], bool] = partial(_CHECKS[self.type], self.name)
+        self._check: Callable[[DOMNode], bool] = partial(self.type.checks, self.name)
 
     @property
     def css(self) -> str:
@@ -149,13 +164,7 @@ class Selector:
     @property
     def selector_name(self) -> str:
         """The static declaration key, shared by indexing and dependency matching."""
-        if self.type == SelectorType.UNIVERSAL:
-            return "*"
-        elif self.type == SelectorType.TYPE:
-            return self.name
-        elif self.type == SelectorType.CLASS:
-            return f".{self.name}"
-        return f"#{self.name}"
+        return self.type.selector_name(self)
 
     def _add_pseudo_class(self, pseudo_class: str) -> None:
         """Adds a pseudo class and updates specificity.
