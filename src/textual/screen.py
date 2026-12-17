@@ -35,10 +35,9 @@ import rich.repr
 from rich.console import RenderableType
 from rich.style import Style
 
-from textual import constants, errors, events, messages, on
+from textual import errors, events, messages, on
 from textual.layouts.vertical import VerticalLayout
 from textual._arrange import arrange
-from textual._callback import invoke
 from textual._compositor import ScrolledGeometry, Compositor, MapGeometry, StepDeadline, run_steps
 from textual._context import active_message_pump
 from textual._path import (
@@ -1562,6 +1561,17 @@ class Screen(HintHost, Generic[ScreenResultType], Widget):
         """
         return ()
 
+    def _retained_geometry(self) -> tuple[Widget, ...]:
+        """Keep keyboard ownership independent of which rows the viewport paints.
+
+        Omitting a focused widget from a sparse layout sends Hide and blurs it.
+        Retain its path like other geometry readers; display:none and removal
+        still exclude it from layout and deliver a real Hide.
+        """
+        targets = tuple(self._layout_geometry_targets())
+        focused = self.focused
+        return targets if focused is None else (*targets, focused)
+
     async def _update_now(self) -> None:
         """Run the update the timer would, and the rest of a layout it splits into steps.
 
@@ -1713,11 +1723,11 @@ class Screen(HintHost, Generic[ScreenResultType], Widget):
             taken_scrolled = set(self._scrolled_widgets)
             scoped = yield from self._compositor.reflow_subtrees_steps(
                 self, size, taken_scrolled,
-                retain_geometry=self._layout_geometry_targets(), deadline=deadline,
+                retain_geometry=self._retained_geometry(), deadline=deadline,
                 demand=ScrolledGeometry)
             if scoped is None:
                 yield from self._compositor.reflow_visible_steps(
-                    self, size, retain_geometry=self._layout_geometry_targets(),
+                    self, size, retain_geometry=self._retained_geometry(),
                     deadline=deadline)
                 layers = self._compositor.layers
             else:
@@ -1739,7 +1749,7 @@ class Screen(HintHost, Generic[ScreenResultType], Widget):
                     layout_widgets={widget for ancestor, requesters in taken_layout.items()
                                     for widget in requesters
                                     if widget not in taken_layout or widget is ancestor},
-                    retain_geometry=self._layout_geometry_targets(), deadline=deadline,
+                    retain_geometry=self._retained_geometry(), deadline=deadline,
                 ))
             if scoped is not None:
                 hidden, shown, placed = scoped
@@ -1747,7 +1757,7 @@ class Screen(HintHost, Generic[ScreenResultType], Widget):
             else:
                 hidden, shown = yield from self._compositor.reflow_steps(
                     self, size, visible_only=viewport_layout,
-                    retain_geometry=self._layout_geometry_targets() if viewport_layout else (),
+                    retain_geometry=self._retained_geometry() if viewport_layout else (),
                     deadline=deadline,
                 )
                 layers = self._compositor.layers
